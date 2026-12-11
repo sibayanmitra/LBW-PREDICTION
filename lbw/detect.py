@@ -47,16 +47,22 @@ def expected_radius(cam, uv):
     return cam.K[0, 0] * geo.BALL_R / d
 
 
+_CLOSE_K = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+
+
 def candidates_in_frame(frame, bg, mask, cam, thr=18):
     diff = np.abs(frame.astype(np.int16) - bg).max(axis=2).astype(np.uint8)
     diff = cv2.GaussianBlur(diff, (3, 3), 0)
     diff[mask == 0] = 0
     _, bw = cv2.threshold(diff, thr, 255, cv2.THRESH_BINARY)
+    # a white ball crossing a white crease line or pad splits into pieces:
+    # close small gaps so the pieces count as one blob
+    bw = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, _CLOSE_K)
     n, lab, stats, cents = cv2.connectedComponentsWithStats(bw, connectivity=8)
     out = []
     for i in range(1, n):
         x, y, ww, hh, area = stats[i]
-        if area < 2:
+        if area < 4:  # specks of noise
             continue
         uv = cents[i]
         r = float(expected_radius(cam, uv)[0])
@@ -64,18 +70,56 @@ def candidates_in_frame(frame, bg, mask, cam, thr=18):
         if area > max(60, 40 * np.pi * r * r) or max(ww, hh) > max(14, 24 * r):
             continue
         ys, xs = np.nonzero(lab[y:y + hh, x:x + ww] == i)
-        wts = diff[y + ys, x + xs].astype(float)
+        wts = diff[y + ys, x + xs].astype(float) + 1e-3
         cu = (x + xs) @ wts / wts.sum()
         cv = (y + ys) @ wts / wts.sum()
-        out.append((float(cu), float(cv), int(area), float(wts.max())))
-    return out
+        out.append((float(cu), float(cv), int(area), float(wts.max()), r, float(wts.sum())))
+    return _merge_pieces(out)
+
+
+def _merge_pieces(cs):
+    """Join pieces closer than ~3 ball radii (a ball split by a white line or pad edge)."""
+    cs = list(cs)
+    merged = True
+    while merged and len(cs) > 1:
+        merged = False
+        for i in range(len(cs)):
+            for j in range(i + 1, len(cs)):
+                a, b = cs[i], cs[j]
+                r = max(a[4], b[4], 2.0)
+                if np.hypot(a[0] - b[0], a[1] - b[1]) < 3.0 * r and a[2] + b[2] < 40 * np.pi * r * r:
+                    w1, w2 = a[5], b[5]
+                    cs[i] = ((a[0] * w1 + b[0] * w2) / (w1 + w2), (a[1] * w1 + b[1] * w2) / (w1 + w2),
+                             a[2] + b[2], max(a[3], b[3]), r, w1 + w2)
+                    del cs[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return [c[:4] for c in cs]
+
+
+class _Shift:
+    """Camera view of a crop: same pose, principal point moved."""
+    def __init__(self, cam, x0, y0):
+        from .camera import Camera
+        K = cam.K.copy(); K[0, 2] -= x0; K[1, 2] -= y0
+        self.cam = Camera(K, cam.R, cam.t, cam.size)
 
 
 def detect(frames, cam, thr=18):
     h, w = frames[0].shape[:2]
     mask = search_mask(cam, (w, h))
-    bg = background(frames)
-    return [candidates_in_frame(f, bg, mask, cam, thr) for f in frames]
+    ys, xs = np.nonzero(mask)
+    x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    crop = [f[y0:y1, x0:x1] for f in frames]
+    m = mask[y0:y1, x0:x1]
+    sc = _Shift(cam, x0, y0).cam
+    bg = background(crop)
+    out = []
+    for f in crop:
+        out.append([(u + x0, v + y0, a, p) for (u, v, a, p) in candidates_in_frame(f, bg, m, sc, thr)])
+    return out
 
 
 def track(cands, max_miss=3, gate0=60.0):
@@ -124,7 +168,12 @@ def track(cands, max_miss=3, gate0=60.0):
 
 
 def _extrap(pts, k, back=False):
-    p = np.array(pts[:8] if back else pts[-8:], float)
+    # use a long stretch, and drop the end point next to the gap: the ball is
+    # usually half-hidden there, so its centre is off
+    p = np.array(pts, float)
+    if len(p) > 10:
+        p = p[1:] if back else p[:-1]
+    p = p[:25] if back else p[-25:]
     deg = 2 if len(p) >= 5 else 1
     cu = np.polyfit(p[:, 0], p[:, 1], deg)
     cv = np.polyfit(p[:, 0], p[:, 2], deg)
@@ -153,7 +202,7 @@ def stitch(tracklets, min_len=3, max_gap=30):
             pb, velb = _extrap(T[j], ka, back=True)
             da = np.hypot(pa[0] - ub, pa[1] - vb)
             db = np.hypot(pb[0] - T[i][-1][1], pb[1] - T[i][-1][2])
-            gate = 6.0 + 0.35 * max(vela, velb) * gap
+            gate = 6.0 + 0.35 * max(vela, velb) * gap + 0.03 * gap * gap
             if min(da, db) < gate and best[i] + len(T[j]) > best[j]:
                 best[j] = best[i] + len(T[j])
                 prev[j] = i

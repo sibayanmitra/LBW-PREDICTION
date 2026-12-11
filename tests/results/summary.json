@@ -1,0 +1,67 @@
+{
+ "n": 80,
+ "failed": 0,
+ "bounce_found": "67/77",
+ "pitch_y": {
+  "median_cm": 0.7,
+  "p90_cm": 1.9,
+  "n": 67
+ },
+ "impact_y": {
+  "median_cm": 1.7,
+  "p90_cm": 12.1,
+  "n": 80
+ },
+ "impact_z": {
+  "median_cm": 2.3,
+  "p90_cm": 26.9,
+  "n": 80
+ },
+ "impact_x": {
+  "median_cm": 27.2,
+  "p90_cm": 242.7,
+  "n": 80
+ },
+ "stumps_y": {
+  "median_cm": 1.3,
+  "p90_cm": 6.9,
+  "n": 79
+ },
+ "stumps_z": {
+  "median_cm": 2.8,
+  "p90_cm": 20.9,
+  "n": 79
+ },
+ "out_notout_agreement": "75/80",
+ "confident_calls": 43,
+ "confident_agreement": "43/43",
+ "stump_error_over_sd": {
+  "median": 0.28,
+  "p95": 2.32
+ },
+ "by_fps": {
+  "60": {
+   "n": 24,
+   "stumps_y_med_cm": 1.4,
+   "stumps_z_med_cm": 3.0,
+   "agree": "23/24"
+  },
+  "120": {
+   "n": 29,
+   "stumps_y_med_cm": 1.2,
+   "stumps_z_med_cm": 2.4,
+   "agree": "27/29"
+  },
+  "240": {
+   "n": 26,
+   "stumps_y_med_cm": 1.5,
+   "stumps_z_med_cm": 2.9,
+   "agree": "24/26"
+  }
+ },
+ "red_ball_agreement": "50/51",
+ "red_ball_bounce_found": "41/48",
+ "white_ball_agreement": "25/29",
+ "white_ball_bounce_found": "26/29",
+ "wall_seconds": 435
+}

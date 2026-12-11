@@ -4,3 +4,4 @@ out/
 *.mp4
 *.mov
 .env
+!docs/demo_overlay.mp4
